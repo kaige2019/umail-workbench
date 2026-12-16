@@ -20,8 +20,11 @@ public static class AppVersion
     public const string RepoOwner = "kaige2019";
     public const string RepoName = "umail-workbench";
 
-    /// <summary>Release 中可下载的客户端文件名。</summary>
-    public const string AssetName = "Umail工作台.exe";
+    /// <summary>Release 中可下载的客户端文件名（发布时附件需用这个名字）。</summary>
+    public const string AssetName = "UmailWorkbench.exe";
+
+    /// <summary>兼容的中文文件名（旧版本发布用过）。</summary>
+    public const string AssetNameCn = "Umail工作台.exe";
 }
 
 /// <summary>一次更新检查的结果。</summary>
@@ -102,7 +105,8 @@ public static class Updater
                 foreach (var asset in assets.EnumerateArray())
                 {
                     string an = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                    if (an.Equals(AppVersion.AssetName, StringComparison.OrdinalIgnoreCase))
+                    if (an.Equals(AppVersion.AssetName, StringComparison.OrdinalIgnoreCase) ||
+                        an.Equals(AppVersion.AssetNameCn, StringComparison.OrdinalIgnoreCase))
                     {
                         info.DownloadUrl = asset.TryGetProperty("browser_download_url", out var d) ? d.GetString() ?? "" : "";
                         break;

@@ -57,8 +57,11 @@ public partial class App : Application
             }
             if (e.Args.Length >= 5)
             {
-                if (e.Args[4].Equals("config", StringComparison.OrdinalIgnoreCase)) win.PreviewPage = "config";
-                else win.PreviewState = e.Args[4];
+                string arg = e.Args[4];
+                if (arg.Equals("config", StringComparison.OrdinalIgnoreCase)) win.PreviewPage = "config";
+                else if (arg.Equals("settings", StringComparison.OrdinalIgnoreCase)) win.PreviewPage = "settings";
+                else if (arg.Equals("update", StringComparison.OrdinalIgnoreCase)) win.PreviewPage = "update";
+                else win.PreviewState = arg;
             }
             win.Show();
             Dispatcher.BeginInvoke(new System.Action(() =>
