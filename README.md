@@ -6,6 +6,8 @@
 
 ![服务面板](docs/screenshot-service.png)
 ![配置生成器](docs/screenshot-config.png)
+![服务配置](docs/screenshot-settings.png)
+![版本升级](docs/screenshot-update.png)
 
 ## 功能
 
