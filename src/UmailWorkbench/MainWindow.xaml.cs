@@ -1,0 +1,602 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+namespace UmailWorkbench;
+
+public class StaffRow
+{
+    public int Index { get; set; }
+    public string User { get; set; } = "";
+    public string Pass { get; set; } = "";
+}
+
+public partial class MainWindow : Window
+{
+    private Process? _proc;
+    private int Port = 8892;
+    private const string ResName = "UmailWorkbench.UmailMcpServer.exe";
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValue = "UmailWorkbench";
+    private readonly DispatcherTimer _timer;
+    private readonly ObservableCollection<StaffRow> _staff = new();
+    private bool _suppressAutoStartEvent;
+    private AppConfig _cfg = new();
+    private UpdateInfo _updateInfo = new();
+    private bool _aesVisible;
+
+    public string PreviewState { get; set; } = "";
+    public string PreviewPage { get; set; } = "";
+    /// <summary>开机自启启动：自动拉起服务并最小化窗口。</summary>
+    public bool AutoStartMode { get; set; }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        _cfg = AppConfig.Load();
+        Port = _cfg.McpPort;
+
+        AddressText.Text = DetectLanIp();
+        PortText.Text = "端口 " + Port + " · /mcp";
+        FullUrlText.Text = "http://" + AddressText.Text + ":" + Port + "/mcp";
+        TxtServer.Text = FullUrlText.Text;
+        GridStaff.ItemsSource = _staff;
+        UpdateCount();
+
+        TxtMailServer.Text = _cfg.MailServer;
+        TxtDomain.Text = _cfg.Domain;
+        TxtAesKey.Password = _cfg.AesKey;
+        CurrentVersionText.Text = "v" + AppVersion.Current;
+
+        _suppressAutoStartEvent = true;
+        ChkAutoStart.IsChecked = IsAutoStartEnabled();
+        _suppressAutoStartEvent = false;
+
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _timer.Tick += (_, _) => Refresh();
+
+        Loaded += (_, _) =>
+        {
+            if (string.IsNullOrEmpty(PreviewState))
+            {
+                try
+                {
+                    double sw = SystemParameters.PrimaryScreenWidth;
+                    double sh = SystemParameters.PrimaryScreenHeight;
+                    Left = Math.Max(0, (sw - ActualWidth) / 2);
+                    Top = Math.Max(0, (sh - ActualHeight) / 2);
+                    WindowStartupLocation = WindowStartupLocation.Manual;
+                }
+                catch { }
+            }
+            if (!string.IsNullOrEmpty(PreviewState)) SetUi(PreviewState.Equals("running", StringComparison.OrdinalIgnoreCase));
+            else Refresh();
+
+            if (PreviewPage.Equals("config", StringComparison.OrdinalIgnoreCase)) SwitchPage(Page.Config);
+            else if (PreviewPage.Equals("settings", StringComparison.OrdinalIgnoreCase)) SwitchPage(Page.Settings);
+            else if (PreviewPage.Equals("update", StringComparison.OrdinalIgnoreCase)) SwitchPage(Page.Update);
+
+            if (AutoStartMode)
+            {
+                if (!IsRunning()) StartServer();
+                WindowState = WindowState.Minimized;
+            }
+        };
+        Closing += (_, _) => StopServer();
+    }
+
+    // ---------- 导航 ----------
+    private enum Page { Service, Config, Settings, Update }
+
+    private void NavService_Click(object sender, RoutedEventArgs e) => SwitchPage(Page.Service);
+    private void NavConfig_Click(object sender, RoutedEventArgs e) => SwitchPage(Page.Config);
+    private void NavSettings_Click(object sender, RoutedEventArgs e) => SwitchPage(Page.Settings);
+    private void NavUpdate_Click(object sender, RoutedEventArgs e) => SwitchPage(Page.Update);
+
+    private void SwitchPage(Page page)
+    {
+        PageService.Visibility = page == Page.Service ? Visibility.Visible : Visibility.Collapsed;
+        PageConfig.Visibility = page == Page.Config ? Visibility.Visible : Visibility.Collapsed;
+        PageSettings.Visibility = page == Page.Settings ? Visibility.Visible : Visibility.Collapsed;
+        PageUpdate.Visibility = page == Page.Update ? Visibility.Visible : Visibility.Collapsed;
+
+        var activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EEF1FE"));
+        var activeFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#4338CA"));
+        var idleBg = new SolidColorBrush(Colors.Transparent);
+        var idleFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#6B7688"));
+
+        void Paint(Button btn, bool active)
+        {
+            btn.Background = active ? activeBg : idleBg;
+            btn.Foreground = active ? activeFg : idleFg;
+        }
+        Paint(NavService, page == Page.Service);
+        Paint(NavConfig, page == Page.Config);
+        Paint(NavSettings, page == Page.Settings);
+        Paint(NavUpdate, page == Page.Update);
+    }
+
+    // ---------- 开机自启 ----------
+    private static string ExePath()
+    {
+        string p = Environment.ProcessPath ?? "";
+        if (!string.IsNullOrEmpty(p)) return p;
+        try { return Process.GetCurrentProcess().MainModule?.FileName ?? ""; }
+        catch { return ""; }
+    }
+
+    private static bool IsAutoStartEnabled()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, false);
+            var v = key?.GetValue(RunValue) as string;
+            if (string.IsNullOrEmpty(v)) return false;
+            string exe = ExePath();
+            if (string.IsNullOrEmpty(exe)) return v.Contains("Umail", StringComparison.OrdinalIgnoreCase);
+            return v.Replace("\"", "").Trim().StartsWith(exe, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    private bool SetAutoStart(bool enable)
+    {
+        try
+        {
+            string exe = ExePath();
+            if (string.IsNullOrEmpty(exe)) { FooterText.Text = "无法获取程序路径，开机自启设置失败。"; return false; }
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, true) ?? Registry.CurrentUser.CreateSubKey(RunKey);
+            if (enable) key.SetValue(RunValue, "\"" + exe + "\" --autostart");
+            else key.DeleteValue(RunValue, false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            FooterText.Text = "开机自启设置失败：" + ex.Message;
+            return false;
+        }
+    }
+
+    private void ChkAutoStart_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressAutoStartEvent) return;
+        bool want = ChkAutoStart.IsChecked == true;
+        try
+        {
+            if (SetAutoStart(want))
+            {
+                FooterText.Text = want
+                    ? "已开启开机自启：下次登录系统后会自动运行本程序并启动服务。"
+                    : "已关闭开机自启。";
+            }
+            else
+            {
+                _suppressAutoStartEvent = true;
+                ChkAutoStart.IsChecked = IsAutoStartEnabled();
+                _suppressAutoStartEvent = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            _suppressAutoStartEvent = true;
+            ChkAutoStart.IsChecked = IsAutoStartEnabled();
+            _suppressAutoStartEvent = false;
+            FooterText.Text = "开机自启设置出错：" + ex.Message;
+        }
+    }
+
+    /// <summary>自启功能命令行自测：写入→回读→删除。</summary>
+    public string AutoStartSelfTest()
+    {
+        var log = new List<string>();
+        try
+        {
+            log.Add("exe=" + ExePath());
+            log.Add("before=" + IsAutoStartEnabled());
+            log.Add("write=" + SetAutoStart(true));
+            log.Add("after_enable=" + IsAutoStartEnabled());
+            using (var key = Registry.CurrentUser.OpenSubKey(RunKey, false))
+                log.Add("reg_value=" + (key?.GetValue(RunValue) as string ?? "(null)"));
+            log.Add("erase=" + SetAutoStart(false));
+            log.Add("after_disable=" + IsAutoStartEnabled());
+            log.Add("RESULT=" + (log.Contains("write=True") && log.Contains("after_enable=True")
+                && log.Contains("after_disable=False") ? "PASS" : "FAIL"));
+        }
+        catch (Exception ex) { log.Add("EXCEPTION=" + ex.GetType().Name + " :: " + ex.Message); log.Add("RESULT=FAIL"); }
+        return string.Join("\n", log);
+    }
+
+    // ---------- 服务面板 ----------
+    private static string DetectLanIp()
+    {
+        try
+        {
+            using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            s.Connect("192.168.1.221", 80);
+            var ip = (s.LocalEndPoint as IPEndPoint)?.Address.ToString();
+            if (!string.IsNullOrEmpty(ip) && !ip.StartsWith("127.")) return ip;
+        }
+        catch { }
+        try
+        {
+            foreach (var a in Dns.GetHostAddresses(Dns.GetHostName()))
+                if (a.AddressFamily == AddressFamily.InterNetwork && !a.ToString().StartsWith("127.")) return a.ToString();
+        }
+        catch { }
+        return "未检测到局域网地址";
+    }
+
+    private string ExtractedExePath()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "umail-mcp-panel");
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "UmailMcpServer.exe");
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResName)
+            ?? throw new FileNotFoundException("内嵌的 MCP 服务未找到: " + ResName);
+        using var fs = File.Create(path);
+        stream.CopyTo(fs);
+        return path;
+    }
+
+    private void BtnToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsRunning()) StopServer(); else StartServer();
+        Refresh();
+    }
+
+    private void StartServer()
+    {
+        try
+        {
+            string exe = ExtractedExePath();
+            string dir = Path.GetDirectoryName(exe)!;
+
+            // 把运行时配置导出到服务端同目录，密钥不写进源码
+            _cfg.McpPort = Port;
+            _cfg.Save();
+            _cfg.ExportTo(dir);
+
+            var psi = new ProcessStartInfo(exe, "--host 0.0.0.0 --port " + Port + " --config \"" +
+                                              Path.Combine(dir, "umail-config.json") + "\"")
+            { UseShellExecute = false, CreateNoWindow = false, WorkingDirectory = dir };
+            _proc = Process.Start(psi);
+            FooterText.Text = "服务已启动。在「配置生成器」页生成配置发给同事即可。";
+        }
+        catch (Exception ex) { FooterText.Text = "启动失败：" + ex.Message; }
+    }
+
+    private void StopServer()
+    {
+        try { if (_proc != null && !_proc.HasExited) _proc.Kill(entireProcessTree: true); }
+        catch { }
+        try
+        {
+            var outp = Process.Start(new ProcessStartInfo("netstat", "-ano -p TCP")
+            { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true })!;
+            string txt = outp.StandardOutput.ReadToEnd();
+            outp.WaitForExit();
+            foreach (var line in txt.Split('\n'))
+            {
+                if (!line.Contains(":" + Port) || !line.Contains("LISTENING")) continue;
+                var parts = line.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 5 || !int.TryParse(parts[^1], out int pid)) continue;
+                try
+                {
+                    var p = Process.GetProcessById(pid);
+                    if (p.ProcessName.Contains("UmailMcpServer", StringComparison.OrdinalIgnoreCase))
+                        p.Kill(entireProcessTree: true);
+                }
+                catch { }
+            }
+        }
+        catch { }
+        _proc = null;
+    }
+
+    private bool IsRunning()
+    {
+        try
+        {
+            using var c = new TcpClient();
+            var r = c.BeginConnect("127.0.0.1", Port, null, null);
+            bool ok = r.AsyncWaitHandle.WaitOne(400);
+            if (ok) c.EndConnect(r);
+            return ok;
+        }
+        catch { return false; }
+    }
+
+    private void Refresh() => SetUi(IsRunning());
+
+    private void SetUi(bool running)
+    {
+        StatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(running ? "#0E9F6E" : "#C3CBD8"));
+        StatusText.Text = running ? "运行中" : "已停止";
+        StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(running ? "#05794F" : "#97A0B0"));
+        StatusSub.Text = running ? "MCP 开 · 端口已监听" : "MCP 关 · 端口未监听";
+        StatusSub.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(running ? "#3E9E7C" : "#97A0B0"));
+
+        BtnToggle.Content = running ? "停止服务" : "启动服务";
+        if (running)
+        {
+            BtnToggle.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FEF0F0"));
+            BtnToggle.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#C0343A"));
+        }
+        else
+        {
+            BtnToggle.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0E9F6E"));
+            BtnToggle.Foreground = Brushes.White;
+        }
+    }
+
+    private void AddressCard_Click(object sender, MouseButtonEventArgs e)
+    {
+        CopyServerToClipboard();
+    }
+
+    private void CopyServerToClipboard()
+    {
+        try
+        {
+            Clipboard.SetText(FullUrlText.Text);
+            FooterText.Text = "服务地址已复制到剪贴板。";
+        }
+        catch (Exception ex) { FooterText.Text = "复制失败：" + ex.Message; }
+    }
+
+    public string SelfTest()
+    {
+        var log = new List<string>();
+        try
+        {
+            StopServer();
+            log.Add("before=" + IsRunning());
+            string exe = ExtractedExePath();
+            log.Add("extracted=" + (File.Exists(exe) ? new FileInfo(exe).Length.ToString() : "MISSING"));
+            var psi = new ProcessStartInfo(exe, "--host 0.0.0.0 --port " + Port)
+            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe)! };
+            _proc = Process.Start(psi);
+            for (int i = 0; i < 30 && !IsRunning(); i++) System.Threading.Thread.Sleep(300);
+            log.Add("after_start=" + IsRunning());
+            StopServer();
+            System.Threading.Thread.Sleep(500);
+            log.Add("after_stop=" + IsRunning());
+            log.Add("autostart_reg=" + IsAutoStartEnabled());
+            log.Add("RESULT=" + (log.Contains("after_start=True") && log.Contains("after_stop=False") ? "PASS" : "FAIL"));
+        }
+        catch (Exception ex) { log.Add("ERROR=" + ex.Message); log.Add("RESULT=FAIL"); }
+        return string.Join("\n", log);
+    }
+
+    // ---------- 配置生成器 ----------
+    private void UpdateCount() => TxtCount.Text = _staff.Count + " 人";
+
+    private void BtnAdd_Click(object sender, RoutedEventArgs e)
+    {
+        _staff.Add(new StaffRow { Index = _staff.Count + 1 });
+        UpdateCount();
+    }
+
+    private void BtnRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b && b.Tag is StaffRow row) _staff.Remove(row);
+        for (int i = 0; i < _staff.Count; i++) _staff[i].Index = i + 1;
+        GridStaff.Items.Refresh();
+        UpdateCount();
+    }
+
+    private void PwdBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is PasswordBox pb && pb.Tag is StaffRow row) row.Pass = pb.Password;
+    }
+
+    private void CopyServer_Click(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(TxtServer.Text); TxtStatus.Text = "已复制服务地址。"; }
+        catch (Exception ex) { TxtStatus.Text = "复制失败：" + ex.Message; }
+    }
+
+    private void CopyUser_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b && b.DataContext is StaffRow row && !string.IsNullOrEmpty(row.User))
+        {
+            try { Clipboard.SetText(row.User); TxtStatus.Text = "已复制邮箱：" + row.User; }
+            catch (Exception ex) { TxtStatus.Text = "复制失败：" + ex.Message; }
+        }
+    }
+
+    private List<(string user, string pass)> ValidStaff()
+    {
+        var list = new List<(string, string)>();
+        foreach (var row in _staff)
+        {
+            var err = ConfigGenerator.ValidateRow(row.User, row.Pass);
+            if (err != null) { TxtStatus.Text = "跳过无效行：" + err; continue; }
+            list.Add((row.User.Trim(), row.Pass));
+        }
+        return list;
+    }
+
+    private void BtnGenerate_Click(object sender, RoutedEventArgs e)
+    {
+        var server = TxtServer.Text.Trim();
+        var serr = ConfigGenerator.ValidateServer(server);
+        if (serr != null) { TxtStatus.Text = serr; return; }
+        var staff = ValidStaff();
+        if (staff.Count == 0) { TxtStatus.Text = "没有有效的员工行，请先填写邮箱和密码。"; return; }
+        string text = ConfigGenerator.BuildAll(staff, server);
+        try { Clipboard.SetText(text); TxtStatus.Text = "已生成 " + staff.Count + " 人的配置并复制到剪贴板，可直接发给同事。"; }
+        catch (Exception ex) { TxtStatus.Text = "生成成功但复制失败：" + ex.Message; }
+    }
+
+    private void BtnExport_Click(object sender, RoutedEventArgs e)
+    {
+        var server = TxtServer.Text.Trim();
+        var serr = ConfigGenerator.ValidateServer(server);
+        if (serr != null) { TxtStatus.Text = serr; return; }
+        var staff = ValidStaff();
+        if (staff.Count == 0) { TxtStatus.Text = "没有有效的员工行，请先填写邮箱和密码。"; return; }
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string dir = Path.Combine(baseDir, "U-Mail配置导出");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            int n = 0;
+            foreach (var (user, pass) in staff)
+            {
+                string path = Path.Combine(dir, ConfigGenerator.SafeFileName(user));
+                File.WriteAllText(path, ConfigGenerator.BuildConfig(server, user, pass));
+                n++;
+            }
+            TxtStatus.Text = "已导出 " + n + " 个配置文件到：" + dir;
+        }
+        catch (Exception ex) { TxtStatus.Text = "导出失败：" + ex.Message; }
+    }
+
+    // ---------- 服务配置页 ----------
+    private void AesKey_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is PasswordBox pb) _cfg.AesKey = pb.Password;
+    }
+
+    private void ToggleAesKey_Click(object sender, RoutedEventArgs e)
+    {
+        _aesVisible = !_aesVisible;
+        var btn = (Button)sender;
+        if (_aesVisible)
+        {
+            TxtAesKeyVisible.Text = _cfg.AesKey;
+            TxtAesKeyVisible.Visibility = Visibility.Visible;
+            TxtAesKey.Visibility = Visibility.Collapsed;
+            btn.Content = "隐藏";
+        }
+        else
+        {
+            _cfg.AesKey = TxtAesKeyVisible.Text;
+            TxtAesKey.Password = _cfg.AesKey;
+            TxtAesKeyVisible.Visibility = Visibility.Collapsed;
+            TxtAesKey.Visibility = Visibility.Visible;
+            btn.Content = "显示";
+        }
+    }
+
+    private void AesKeyVisible_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (_aesVisible) _cfg.AesKey = TxtAesKeyVisible.Text;
+    }
+
+    private void ResetServer_Click(object sender, RoutedEventArgs e)
+    {
+        TxtMailServer.Text = "http://192.168.1.221";
+        SettingsHint.Text = "已填回默认地址，点「保存」生效。";
+    }
+
+    private void SaveSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _cfg.MailServer = TxtMailServer.Text.Trim();
+            _cfg.Domain = TxtDomain.Text.Trim();
+            if (_aesVisible) _cfg.AesKey = TxtAesKeyVisible.Text;
+            else _cfg.AesKey = TxtAesKey.Password;
+            _cfg.Save();
+            SettingsHint.Text = "已保存到：" + AppConfig.ConfigPath + "。重启服务后生效。";
+        }
+        catch (Exception ex)
+        {
+            SettingsHint.Text = "保存失败：" + ex.Message;
+        }
+    }
+
+    // ---------- 版本升级页 ----------
+    private async void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        BtnCheckUpdate.IsEnabled = false;
+        UpdateStatusText.Text = "正在检查 GitHub 上的最新版本…";
+        BtnDoUpdate.Visibility = Visibility.Collapsed;
+        BtnOpenRelease.Visibility = Visibility.Collapsed;
+        UpdateNotesText.Text = "";
+
+        try
+        {
+            _updateInfo = await Updater.CheckAsync();
+            if (!string.IsNullOrEmpty(_updateInfo.ErrorMessage))
+            {
+                UpdateStatusText.Text = _updateInfo.ErrorMessage;
+            }
+            else if (_updateInfo.HasUpdate)
+            {
+                UpdateStatusText.Text = "发现新版本 v" + _updateInfo.LatestVersion +
+                    "（当前 v" + AppVersion.Current + "）。点击「立即升级」下载并自动替换。";
+                BtnDoUpdate.Visibility = Visibility.Visible;
+                BtnOpenRelease.Visibility = Visibility.Visible;
+                if (!string.IsNullOrWhiteSpace(_updateInfo.ReleaseNotes))
+                    UpdateNotesText.Text = "更新说明：" + _updateInfo.ReleaseNotes.Trim();
+            }
+            else
+            {
+                UpdateStatusText.Text = "已是最新版本（v" + AppVersion.Current + "）。";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = "检查更新失败：" + ex.Message;
+        }
+        finally
+        {
+            BtnCheckUpdate.IsEnabled = true;
+        }
+    }
+
+    private async void BtnDoUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_updateInfo.DownloadUrl)) return;
+        BtnDoUpdate.IsEnabled = false;
+        BtnCheckUpdate.IsEnabled = false;
+        UpdateProgress.Visibility = Visibility.Visible;
+        UpdateProgress.Value = 0;
+        UpdateStatusText.Text = "正在下载 v" + _updateInfo.LatestVersion + "…";
+
+        string? newExe = null;
+        try
+        {
+            var progress = new Progress<double>(p => UpdateProgress.Value = p);
+            newExe = await Updater.DownloadAsync(_updateInfo.DownloadUrl, progress);
+            UpdateStatusText.Text = "下载完成，正在替换并重启…";
+            Updater.ApplyUpdate(newExe);
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = "升级失败：" + ex.Message;
+            BtnDoUpdate.IsEnabled = true;
+            BtnCheckUpdate.IsEnabled = true;
+            UpdateProgress.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void BtnOpenRelease_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string url = string.IsNullOrEmpty(_updateInfo.ReleaseUrl)
+                ? $"https://github.com/{AppVersion.RepoOwner}/{AppVersion.RepoName}/releases"
+                : _updateInfo.ReleaseUrl;
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = "打开发布页失败：" + ex.Message;
+        }
+    }
+}

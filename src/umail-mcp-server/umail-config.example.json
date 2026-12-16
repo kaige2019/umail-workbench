@@ -1,0 +1,6 @@
+{
+  "mailServer": "http://192.168.1.221",
+  "domain": "szfixedstar.com",
+  "aesKey": "",
+  "mcpPort": 8892
+}

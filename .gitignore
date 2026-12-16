@@ -1,0 +1,35 @@
+# ---- .NET / Visual Studio ----
+bin/
+obj/
+publish/
+*.user
+*.suo
+.vs/
+*.userprefs
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- PyInstaller ----
+build/
+dist/
+*.manifest
+
+# ---- 运行时配置（含加密密钥，绝不入库）----
+umail-config.json
+*.local.json
+secrets.json
+
+# ---- 打包产物 ----
+*.exe
+!src/UmailWorkbench/UmailMcpServer.exe
+
+# ---- 编辑器 / 系统 ----
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store

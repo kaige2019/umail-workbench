@@ -1,0 +1,569 @@
+<Window x:Class="UmailWorkbench.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="U-Mail 工作台" Height="760" Width="980"
+        MinHeight="620" MinWidth="760"
+        FontFamily="Inter, Segoe UI, Microsoft YaHei"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <Window.Background>
+        <SolidColorBrush Color="#F5F7FB"/>
+    </Window.Background>
+    <Window.Resources>
+        <SolidColorBrush x:Key="Accent" Color="#4F46E5"/>
+        <SolidColorBrush x:Key="AccentSoft" Color="#EEF1FE"/>
+        <SolidColorBrush x:Key="Ink" Color="#1B2333"/>
+        <SolidColorBrush x:Key="Ink2" Color="#5A6478"/>
+        <SolidColorBrush x:Key="Ink3" Color="#97A0B0"/>
+        <SolidColorBrush x:Key="CardBd" Color="#E6EAF2"/>
+        <SolidColorBrush x:Key="FieldBd" Color="#DDE3ED"/>
+        <SolidColorBrush x:Key="Green" Color="#0E9F6E"/>
+        <SolidColorBrush x:Key="GreenText" Color="#05794F"/>
+        <SolidColorBrush x:Key="GreenSoft" Color="#E6F7F0"/>
+        <SolidColorBrush x:Key="Red" Color="#E5484D"/>
+        <SolidColorBrush x:Key="RedSoft" Color="#FEF0F0"/>
+        <SolidColorBrush x:Key="RedBd" Color="#F8D7D8"/>
+        <PathGeometry x:Key="CopyIcon" Figures="M4,4 h9 a1,1 0 0 1 1,1 v9 a1,1 0 0 1 -1,1 h-9 a1,1 0 0 1 -1,-1 v-9 a1,1 0 0 1 1,-1 z M2,2 h9 v9 h-9 z"/>
+
+        <Style x:Key="NavBtn" TargetType="Button">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#6B7688"/>
+            <Setter Property="Padding" Value="20,9"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#F1F4FA"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryBtn" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="9" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.9"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.8"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="GhostBtn" TargetType="Button">
+            <Setter Property="Foreground" Value="#46526A"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="9" Background="#FFFFFF" BorderBrush="#DDE3ED" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#F7F9FC"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SoftBtn" TargetType="Button">
+            <Setter Property="Foreground" Value="#46526A"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.88"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="IconCopy" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="8" Background="#F4F7FC" BorderBrush="#E3E9F2" BorderThickness="1">
+                            <Path Data="{StaticResource CopyIcon}" Stretch="Uniform" Width="14" Height="14"
+                                  Fill="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#EEF1FE"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Field" TargetType="TextBox">
+            <Setter Property="Background" Value="#FAFBFD"/>
+            <Setter Property="Foreground" Value="#1B2333"/>
+            <Setter Property="BorderBrush" Value="{StaticResource FieldBd}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="bd" CornerRadius="8" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsFocused" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PwdField" TargetType="PasswordBox">
+            <Setter Property="Background" Value="#FAFBFD"/>
+            <Setter Property="Foreground" Value="#1B2333"/>
+            <Setter Property="BorderBrush" Value="{StaticResource FieldBd}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <Border x:Name="bd" CornerRadius="8" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="HintText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="#8590A3"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#1B2333"/>
+        </Style>
+        <Style x:Key="MiniBtn" TargetType="Button">
+            <Setter Property="Foreground" Value="#4F46E5"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="8" Background="#EEF1FE" BorderBrush="#DFE3FA" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#E3E8FD"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Background" Value="#F4F6FA"/><Setter Property="Foreground" Value="#B6BDCB"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SectionCard" TargetType="Border">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#E6EAF2"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="16,13"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="24,18,24,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E6EAF2" BorderThickness="1"
+                CornerRadius="14" Padding="16,13" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Width="42" Height="42" CornerRadius="11" Margin="0,0,13,0">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#A5B4FC" Offset="0"/>
+                            <GradientStop Color="#6366F1" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Viewbox Width="23" Height="23">
+                        <Path Stretch="Uniform" Fill="White"
+                              Data="M2,5 h20 a1,1 0 0 1 1,1 v13 a1,1 0 0 1 -1,1 h-20 a1,1 0 0 1 -1,-1 v-13 a1,1 0 0 1 1,-1 z M1,6 l11,9 l11,-9 M1,20 l8,-7 M23,20 l-8,-7"/>
+                    </Viewbox>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="U-Mail 工作台" FontSize="20" FontWeight="Bold" Foreground="#1B2333"/>
+                    <TextBlock Text="启停 MCP 服务 · 批量生成同事配置"
+                               FontSize="12.5" Foreground="#8590A3" Margin="0,3,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Nav -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <Button x:Name="NavService" Content="服务面板" Style="{StaticResource NavBtn}" Click="NavService_Click"/>
+            <Button x:Name="NavConfig" Content="配置生成器" Style="{StaticResource NavBtn}" Margin="6,0,0,0" Click="NavConfig_Click"/>
+            <Button x:Name="NavSettings" Content="服务配置" Style="{StaticResource NavBtn}" Margin="6,0,0,0" Click="NavSettings_Click"/>
+            <Button x:Name="NavUpdate" Content="版本升级" Style="{StaticResource NavBtn}" Margin="6,0,0,0" Click="NavUpdate_Click"/>
+        </StackPanel>
+
+        <!-- ===== 服务面板页 ===== -->
+        <Grid x:Name="PageService" Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E6EAF2" BorderThickness="1"
+                        CornerRadius="14" Padding="24,24" Margin="0,0,8,0">
+                    <StackPanel VerticalAlignment="Top">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#C3CBD8" Margin="0,0,9,0"/>
+                            <TextBlock Text="服务状态" FontSize="14" Foreground="#8590A3"/>
+                        </StackPanel>
+                        <TextBlock x:Name="StatusText" Text="已停止" FontSize="38" FontWeight="Bold"
+                                   Foreground="#97A0B0" Margin="0,14,0,0"/>
+                        <TextBlock x:Name="StatusSub" Text="MCP 关 · 端口未监听" FontSize="12.5"
+                                   Foreground="#97A0B0" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#E6EAF2" BorderThickness="1"
+                        CornerRadius="14" Padding="24,24" Margin="8,0,0,0" Cursor="Hand"
+                        MouseLeftButtonUp="AddressCard_Click" ToolTip="点击复制服务地址">
+                    <StackPanel VerticalAlignment="Top">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="9" Height="9" Fill="#A5B4FC" Margin="0,0,9,0"/>
+                            <TextBlock Text="服务地址（点击复制）" FontSize="14" Foreground="#8590A3"/>
+                        </StackPanel>
+                        <TextBlock x:Name="AddressText" Text="192.168.1.208" FontSize="32" FontWeight="Bold"
+                                   Foreground="#1B2333" Margin="0,16,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="PortText" Text="端口 8892 · /mcp" FontSize="12.5"
+                                   Foreground="#97A0B0" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="FullUrlText" Text="http://192.168.1.208:8892/mcp" FontSize="12.5"
+                                   Foreground="#8590A3" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Grid Grid.Row="1" Margin="0,16,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="BtnToggle" Content="启动服务" Width="146" Height="46" FontSize="15"
+                        FontWeight="SemiBold" Foreground="White" Cursor="Hand" Click="BtnToggle_Click"
+                        Background="{StaticResource Green}"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                    <CheckBox x:Name="ChkAutoStart" Content="开机自动启动（登录后自动运行服务）"
+                              FontSize="13" Foreground="#46526A" VerticalAlignment="Center" Cursor="Hand"
+                              Checked="ChkAutoStart_Changed" Unchecked="ChkAutoStart_Changed"/>
+                </StackPanel>
+            </Grid>
+
+            <TextBlock x:Name="FooterText" Grid.Row="2" Style="{StaticResource HintText}" Margin="0,14,0,0"
+                       Text="服务只监听本机内网，同事通过这个地址连接。关闭窗口会停止服务；如需常驻请勾选开机自动启动。"/>
+        </Grid>
+
+        <!-- ===== 服务配置页 ===== -->
+        <Grid x:Name="PageSettings" Grid.Row="2" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource SectionCard}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Width="104" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="U-Mail 地址" FontSize="13.5" Foreground="#1B2333" FontWeight="SemiBold"/>
+                        <TextBlock Text="邮件服务器 API" FontSize="11" Foreground="#97A0B0" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <TextBox x:Name="TxtMailServer" Grid.Column="1" Style="{StaticResource Field}" Height="40"/>
+                    <Button Grid.Column="2" Style="{StaticResource MiniBtn}" Margin="10,0,0,0" Content="恢复默认"
+                            Click="ResetServer_Click" ToolTip="恢复为默认值"/>
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="1" Style="{StaticResource SectionCard}" Margin="0,12,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Width="104" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="加密密钥" FontSize="13.5" Foreground="#1B2333" FontWeight="SemiBold"/>
+                        <TextBlock Text="AES 密码加密" FontSize="11" Foreground="#97A0B0" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <Grid Grid.Column="1">
+                        <PasswordBox x:Name="TxtAesKey" Style="{StaticResource PwdField}" Height="40"
+                                     PasswordChanged="AesKey_Changed"/>
+                        <TextBox x:Name="TxtAesKeyVisible" Style="{StaticResource Field}" Height="40"
+                                 Visibility="Collapsed" TextChanged="AesKeyVisible_Changed"/>
+                    </Grid>
+                    <Button Grid.Column="2" Style="{StaticResource MiniBtn}" Margin="10,0,0,0" Content="显示"
+                            Click="ToggleAesKey_Click"/>
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="2" Style="{StaticResource SectionCard}" Margin="0,12,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Width="104" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="邮箱域名" FontSize="13.5" Foreground="#1B2333" FontWeight="SemiBold"/>
+                        <TextBlock Text="别名 / 部门查询用" FontSize="11" Foreground="#97A0B0" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <TextBox x:Name="TxtDomain" Grid.Column="1" Style="{StaticResource Field}" Height="40"/>
+                    <Button Grid.Column="2" Style="{StaticResource MiniBtn}" Margin="10,0,0,0" Content="保存"
+                            Click="SaveSettings_Click"/>
+                </Grid>
+            </Border>
+
+            <TextBlock x:Name="SettingsHint" Grid.Row="3" Style="{StaticResource HintText}" VerticalAlignment="Top"
+                       Margin="0,12,0,0"
+                       Text="配置保存在本机用户目录，升级程序不会丢失，也不会上传到仓库。"/>
+        </Grid>
+
+        <!-- ===== 版本与升级页 ===== -->
+        <Grid x:Name="PageUpdate" Grid.Row="2" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource SectionCard}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="当前版本" FontSize="13" Foreground="#97A0B0"/>
+                        <TextBlock x:Name="CurrentVersionText" Text="v1.0.0" FontSize="26" FontWeight="Bold"
+                                   Foreground="#1B2333" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <Button x:Name="BtnCheckUpdate" Grid.Column="1" Content="检查更新" Style="{StaticResource MiniBtn}"
+                            Height="38" Padding="18,0" Click="BtnCheckUpdate_Click"/>
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="1" Style="{StaticResource SectionCard}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock x:Name="UpdateStatusText" Style="{StaticResource HintText}"
+                               Text="点击「检查更新」从 GitHub 获取最新版本。"/>
+                    <ProgressBar x:Name="UpdateProgress" Height="4" Margin="0,10,0,0" Visibility="Collapsed"
+                                 Background="#EEF1FE" Foreground="#4F46E5" BorderThickness="0"/>
+                    <WrapPanel Margin="0,10,0,0" HorizontalAlignment="Right">
+                        <Button x:Name="BtnOpenRelease" Content="打开发布页" Style="{StaticResource GhostBtn}"
+                                Height="38" MinWidth="112" Visibility="Collapsed" Click="BtnOpenRelease_Click"
+                                Margin="0,0,10,0"/>
+                        <Button x:Name="BtnDoUpdate" Content="立即升级" Style="{StaticResource PrimaryBtn}"
+                                Height="38" MinWidth="112" Background="#4F46E5" Visibility="Collapsed"
+                                Click="BtnDoUpdate_Click"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="UpdateNotesText" Grid.Row="2" Style="{StaticResource HintText}" VerticalAlignment="Top"
+                       Margin="0,12,0,0" Text=""/>
+        </Grid>
+
+        <!-- ===== 配置生成器页 ===== -->
+        <Grid x:Name="PageConfig" Grid.Row="2" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E6EAF2" BorderThickness="1"
+                    CornerRadius="12" Padding="14,11">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Width="98" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="服务地址" FontSize="13.5" Foreground="#1B2333" FontWeight="SemiBold"/>
+                        <TextBlock Text="集中 MCP 服务" FontSize="11" Foreground="#97A0B0" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <TextBox x:Name="TxtServer" Grid.Column="1" Style="{StaticResource Field}" Height="40"/>
+                    <Button x:Name="BtnCopyServer" Grid.Column="2" Style="{StaticResource IconCopy}" Margin="10,0,0,0"
+                            Foreground="#4F46E5" Click="CopyServer_Click" ToolTip="复制服务地址"/>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" Margin="0,14,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="员工列表" FontSize="14.5" Foreground="#1B2333" FontWeight="SemiBold"/>
+                    <Border Background="#EEF1FE" CornerRadius="11" Padding="9,2" Margin="9,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtCount" Text="0 人" FontSize="11.5" Foreground="#4F46E5" FontWeight="Medium"/>
+                    </Border>
+                </StackPanel>
+                <Button x:Name="BtnAdd" Grid.Column="1" Content="添加员工" Style="{StaticResource GhostBtn}"
+                        Height="36" Padding="16,0" Click="BtnAdd_Click"/>
+            </Grid>
+
+            <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E6EAF2" BorderThickness="1"
+                    CornerRadius="12" Padding="6" ClipToBounds="True" Height="290" VerticalAlignment="Top">
+                <DataGrid x:Name="GridStaff" AutoGenerateColumns="False" CanUserAddRows="False"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeight="44"
+                          Background="Transparent" RowBackground="#FFFFFF" AlternatingRowBackground="#FAFBFD"
+                          BorderThickness="0" Foreground="#1B2333" FontSize="13.5"
+                          HorizontalGridLinesBrush="#F0F3F8" VerticalGridLinesBrush="Transparent"
+                          SelectionMode="Single" SelectionUnit="Cell">
+                    <DataGrid.ColumnHeaderStyle>
+                        <Style TargetType="DataGridColumnHeader">
+                            <Setter Property="Background" Value="#F7F9FC"/>
+                            <Setter Property="Foreground" Value="#8590A3"/>
+                            <Setter Property="FontSize" Value="12"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter Property="Height" Value="34"/>
+                            <Setter Property="Padding" Value="14,0"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                        </Style>
+                    </DataGrid.ColumnHeaderStyle>
+                    <DataGrid.CellStyle>
+                        <Style TargetType="DataGridCell">
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#1B2333"/>
+                        </Style>
+                    </DataGrid.CellStyle>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="44" IsReadOnly="True" Foreground="#97A0B0" FontSize="12.5"/>
+                        <DataGridTemplateColumn Header="邮箱账号" Width="2*" MinWidth="180">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Style="{StaticResource Field}" Height="32" FontSize="13"
+                                                 Text="{Binding User, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <Button Grid.Column="1" Style="{StaticResource IconCopy}" Height="26" Width="26"
+                                                Margin="8,0,4,0" Foreground="#8590A3" Click="CopyUser_Click" ToolTip="复制邮箱"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="密码" Width="1.3*" MinWidth="140">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <PasswordBox Style="{StaticResource PwdField}" Height="32" FontSize="13"
+                                                 PasswordChanged="PwdBox_PasswordChanged" Tag="{Binding}" Margin="0,0,4,0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="操作" Width="72">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Content="删除" Width="50" Height="28" FontSize="12" Cursor="Hand"
+                                            Background="#F7F9FC" Foreground="#8590A3" BorderBrush="#E6EAF2" BorderThickness="1"
+                                            Click="BtnRemove_Click" Tag="{Binding}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="bd" CornerRadius="7" Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#FEF0F0"/>
+                                                        <Setter TargetName="bd" Property="BorderBrush" Value="#F8D7D8"/>
+                                                        <Setter Property="Foreground" Value="#E5484D"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+
+            <WrapPanel Grid.Row="3" Orientation="Horizontal" Margin="0,14,0,6">
+                <Button x:Name="BtnGenerate" Content="生成全部配置" Style="{StaticResource PrimaryBtn}" MinWidth="150"
+                        Background="{StaticResource Accent}" Click="BtnGenerate_Click" Margin="0,0,10,8"/>
+                <Button x:Name="BtnExport" Content="导出每人一个文件" Style="{StaticResource GhostBtn}" MinWidth="164"
+                        Click="BtnExport_Click" Margin="0,0,0,8"/>
+                <TextBlock Text="生成后已自动复制到剪贴板，可直接粘贴发给同事"
+                           Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="8,0,0,8"/>
+            </WrapPanel>
+
+            <TextBlock x:Name="TxtStatus" Grid.Row="4" Style="{StaticResource HintText}" Margin="0,4,0,0"
+                       Text="填写员工邮箱与密码，点「生成全部配置」。服务地址默认是本机地址。"/>
+        </Grid>
+    </Grid>
+</Window>
