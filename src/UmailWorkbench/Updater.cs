@@ -33,6 +33,8 @@ public class UpdateInfo
     public bool HasUpdate { get; set; }
     public string LatestVersion { get; set; } = "";
     public string DownloadUrl { get; set; } = "";
+    /// <summary>GitHub API 附件端点，作为普通下载地址不通时的备用。</summary>
+    public string AssetApiUrl { get; set; } = "";
     public string ReleaseUrl { get; set; } = "";
     public string ReleaseNotes { get; set; } = "";
     public string ErrorMessage { get; set; } = "";
@@ -109,6 +111,8 @@ public static class Updater
                         an.Equals(AppVersion.AssetNameCn, StringComparison.OrdinalIgnoreCase))
                     {
                         info.DownloadUrl = asset.TryGetProperty("browser_download_url", out var d) ? d.GetString() ?? "" : "";
+                        // API 附件端点：public 仓库免鉴权，某些代理只放行 api.github.com
+                        info.AssetApiUrl = asset.TryGetProperty("url", out var au) ? au.GetString() ?? "" : "";
                         break;
                     }
                 }
@@ -131,10 +135,58 @@ public static class Updater
 
     /// <summary>下载新版本到临时目录，返回文件路径。</summary>
     public static async Task<string> DownloadAsync(string url, IProgress<double>? progress = null, CancellationToken ct = default)
+        => await DownloadAsync(url, "", progress, ct);
+
+    /// <summary>
+    /// 下载新版本到临时目录，返回文件路径。
+    /// 按顺序尝试三条通道，哪条通走哪条：
+    ///   1. 普通下载地址（走系统代理）
+    ///   2. 普通下载地址（直连，绕过代理）
+    ///   3. GitHub API 附件端点（api.github.com，部分代理只放行这个域名）
+    /// </summary>
+    public static async Task<string> DownloadAsync(string url, string assetApiUrl, IProgress<double>? progress = null, CancellationToken ct = default)
     {
+        var errors = new List<string>();
+
+        if (!string.IsNullOrEmpty(url))
+        {
+            // 通道 1：默认（系统代理）
+            try { return await DownloadOnceAsync(url, progress, false, ct); }
+            catch (Exception ex) { errors.Add("默认通道：" + ex.Message); }
+
+            // 通道 2：直连
+            try { return await DownloadOnceAsync(url, progress, true, ct); }
+            catch (Exception ex) { errors.Add("直连通道：" + ex.Message); }
+        }
+
+        // 通道 3：GitHub API 附件端点
+        if (!string.IsNullOrEmpty(assetApiUrl))
+        {
+            try { return await DownloadOnceAsync(assetApiUrl, progress, false, ct, apiAsset: true); }
+            catch (Exception ex) { errors.Add("API 通道：" + ex.Message); }
+        }
+
+        throw new HttpRequestException("所有下载通道都失败：" + string.Join(" | ", errors));
+    }
+
+    private static async Task<string> DownloadOnceAsync(string url, IProgress<double>? progress, bool direct, CancellationToken ct, bool apiAsset = false)
+    {
+        var handler = new HttpClientHandler();
+        if (direct)
+        {
+            // 直连：绕过系统代理（部分环境代理会拦 CDN 域名）
+            handler.UseProxy = false;
+        }
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(15) };
+
         var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Add("User-Agent", "UmailWorkbench");
-        using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (apiAsset)
+        {
+            // API 附件端点必须带这个 Accept 才会返回二进制而不是 JSON
+            req.Headers.Add("Accept", "application/octet-stream");
+        }
+        using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         resp.EnsureSuccessStatusCode();
 
         long? total = resp.Content.Headers.ContentLength;

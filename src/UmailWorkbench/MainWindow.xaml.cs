@@ -695,7 +695,7 @@ public partial class MainWindow : Window
         try
         {
             var progress = new Progress<double>(p => UpdateProgress.Value = p);
-            newExe = await Updater.DownloadAsync(_updateInfo.DownloadUrl, progress);
+            newExe = await Updater.DownloadAsync(_updateInfo.DownloadUrl, _updateInfo.AssetApiUrl, progress);
             UpdateStatusText.Text = "下载完成，正在替换并重启…";
             Updater.ApplyUpdate(newExe);
             Application.Current.Shutdown();

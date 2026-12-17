@@ -154,6 +154,12 @@ git push origin main --tags
 - 下载新的 `Umail工作台.exe` 到临时目录
 - Windows 下运行中的 exe 不能直接覆盖，所以客户端写一个小脚本：等当前进程退出后复制新文件，再重新拉起
 - 配置文件在 `%APPDATA%\UmailWorkbench\umail-config.json`，**升级不会丢失**
+- 下载走三条通道依次尝试，哪条通用哪条：
+  1. 普通下载地址（系统代理）
+  2. 普通下载地址（直连，绕过代理）
+  3. GitHub API 附件端点（`api.github.com`，部分代理只放行这个域名）
+
+  三条都失败才会报错，错误信息里会列出每条通道的具体原因。
 
 ## 安全说明
 
