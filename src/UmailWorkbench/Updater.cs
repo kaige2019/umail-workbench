@@ -14,7 +14,7 @@ namespace UmailWorkbench;
 public static class AppVersion
 {
     /// <summary>当前版本号，与 GitHub Release 的 tag（去掉 v 前缀）保持一致。</summary>
-    public const string Current = "1.1.1";
+    public const string Current = "1.1.2";
 
     /// <summary>版本发布仓库。</summary>
     public const string RepoOwner = "kaige2019";

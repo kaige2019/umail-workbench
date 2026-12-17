@@ -11,9 +11,9 @@
     <AssemblyName>UmailWorkbench</AssemblyName>
     <RootNamespace>UmailWorkbench</RootNamespace>
     <!-- 发版时改这里，Updater 会拿它和 GitHub Release 的 tag 比较 -->
-    <Version>1.1.1</Version>
-    <AssemblyVersion>1.1.1.0</AssemblyVersion>
-    <FileVersion>1.1.1.0</FileVersion>
+    <Version>1.1.2</Version>
+    <AssemblyVersion>1.1.2.0</AssemblyVersion>
+    <FileVersion>1.1.2.0</FileVersion>
     <Product>U-Mail 工作台</Product>
     <Description>U-Mail 集中式 MCP 服务控制台与批量配置生成器</Description>
   </PropertyGroup>

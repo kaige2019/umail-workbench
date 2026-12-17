@@ -15,7 +15,8 @@ Configuration priority: --config file > env vars > built-in defaults.
   UMAIL_DOMAIN        mailbox domain
 Deps: pip install -r requirements.txt
 """
-import os, sys, time, json, contextvars
+import os, sys, time, json, contextvars, base64
+
 from typing import Any, Dict, List, Optional
 import requests
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -60,7 +61,10 @@ AES_KEY_HEX = str(_CONFIG["aesKey"])
 DEFAULT_DOMAIN = str(_CONFIG["domain"])
 
 
-mcp = FastMCP("u-mail")
+# 必须显式传 host。FastMCP 默认 host="127.0.0.1"，会自动启用 DNS rebinding 保护，
+# 把 Host 白名单锁死成 127.0.0.1/localhost，于是任何用内网 IP 或域名访问的客户端
+# 都会在握手第一步收到 421 Invalid Host header（豆包、WorkBuddy 等都连不上）。
+mcp = FastMCP("u-mail", host="0.0.0.0", port=8892)
 _REQ_CRED: contextvars.ContextVar = contextvars.ContextVar("umail_cred", default=None)
 _TOKEN_CACHE: Dict[str, Dict[str, Any]] = {}
 
@@ -69,7 +73,68 @@ def _current_cred() -> tuple:
     cred = _REQ_CRED.get()
     if cred and cred.get("user") and cred.get("pass"):
         return cred["user"], cred["pass"]
+    # 有状态会话下消息在长驻 task 里消费，中间件里 set 的 contextvar 传不过来，
+    # 必须从本次请求的 Request 对象上直接取。
+    user, pwd = _extract_cred(_current_request())
+    if user and pwd:
+        return user, pwd
     return "", ""
+
+
+def _current_request():
+    """取当前 MCP 请求对应的 starlette Request。"""
+    try:
+        ctx = mcp.get_context()
+        rctx = getattr(ctx, "request_context", None)
+        if rctx is None:
+            return None
+        return getattr(rctx, "request", None)
+    except Exception:
+        return None
+
+
+def _extract_cred(req) -> tuple:
+    """从请求里提取员工凭据。
+
+    通道优先级：X-Umail-* 头 → Authorization: Basic → URL 查询参数。
+    查询参数通道给豆包这类不支持自定义请求头的客户端用。
+    """
+    if req is None:
+        return "", ""
+    try:
+        user = (req.headers.get("x-umail-user", "")
+                or req.headers.get("x-u-mail-user", ""))
+        pwd = (req.headers.get("x-umail-pass", "")
+               or req.headers.get("x-u-mail-pass", ""))
+        if not (user and pwd):
+            bu, bp = _cred_from_basic(req)
+            user = user or bu
+            pwd = pwd or bp
+        if not (user and pwd):
+            q = req.query_params
+            user = user or q.get("user", "") or q.get("email", "")
+            pwd = pwd or q.get("pass", "") or q.get("password", "")
+        return user, pwd
+    except Exception:
+        return "", ""
+
+
+def _cred_from_basic(req) -> tuple:
+    """从 Authorization: Basic base64(user:pass) 头里取凭据。"""
+    try:
+        auth = req.headers.get("authorization", "")
+    except Exception:
+        return "", ""
+    if not auth.lower().startswith("basic "):
+        return "", ""
+    try:
+        raw = base64.b64decode(auth[6:].strip()).decode("utf-8", "replace")
+    except Exception:
+        return "", ""
+    if ":" not in raw:
+        return "", ""
+    u, p = raw.split(":", 1)
+    return u, p
 
 
 def _aes_encrypt(text: str) -> str:
@@ -84,7 +149,8 @@ def _aes_encrypt(text: str) -> str:
 def _token() -> str:
     user, password = _current_cred()
     if not user or not password:
-        raise RuntimeError("Missing credentials. Set X-U-Mail-User and X-U-Mail-Pass in MCP headers.")
+        raise RuntimeError("Missing credentials. Provide them via X-Umail-User / X-Umail-Pass "
+                           "headers, ?user=&pass= query, or http://user:pass@host/mcp.")
     now = time.time()
     cached = _TOKEN_CACHE.get(user)
     if cached and now < cached["expire"]:
@@ -291,8 +357,8 @@ def _build_http_app():
     from starlette.middleware.base import BaseHTTPMiddleware
     class CredentialMiddleware(BaseHTTPMiddleware):
         async def dispatch(self, request, call_next):
-            user = request.headers.get("x-umail-user", "")
-            pwd = request.headers.get("x-umail-pass", "")
+            # 凭据来源按优先级：HTTP 头 → URL 查询参数 → URL userinfo
+            user, pwd = _extract_cred(request)
             token = _REQ_CRED.set({"user": user, "pass": pwd})
             try:
                 return await call_next(request)
@@ -313,6 +379,11 @@ if __name__ == "__main__":
     # 显式 --port 优先于配置文件里的端口
     if "--port" not in sys.argv:
         port = int(_CONFIG.get("mcpPort") or port)
+    # 同步真实端口到 MCP 设置
+    try:
+        mcp.settings.port = port
+    except Exception:
+        pass
     if not AES_KEY_HEX:
         print("WARN: aesKey is empty. Set it in the config file or UMAIL_AES_KEY env var.", file=sys.stderr)
     print("U-Mail MCP service starting: http://%s:%s/mcp" % (host, port), file=sys.stderr)
