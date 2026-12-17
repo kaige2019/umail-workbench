@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -510,7 +511,14 @@ public partial class MainWindow : Window
         try
         {
             StopServer();
-            log.Add("before=" + IsRunning());
+            if (IsRunning())
+            {
+                log.Add("before=True");
+                log.Add("端口 " + Port + " 已被其他进程占用，无法测试启停（请先释放该端口）");
+                log.Add("RESULT=FAIL");
+                return string.Join("\n", log);
+            }
+            log.Add("before=False");
             string exe = ExtractedExePath();
             log.Add("extracted=" + (File.Exists(exe) ? new FileInfo(exe).Length.ToString() : "MISSING"));
             _cfg.ExportTo(Path.GetDirectoryName(exe)!);
@@ -705,6 +713,51 @@ public partial class MainWindow : Window
         string text = ConfigGenerator.BuildAll(staff, server);
         try { Clipboard.SetText(text); TxtStatus.Text = "已生成 " + staff.Count + " 人的配置并复制到剪贴板，可直接发给同事。"; }
         catch (Exception ex) { TxtStatus.Text = "生成成功但复制失败：" + ex.Message; }
+    }
+
+    /// <summary>复制当前账号的连接器配置（WorkBuddy 标准格式 + 豆包纯地址）。</summary>
+    private void BtnCopyConnector_Click(object sender, RoutedEventArgs e)
+    {
+        string server = TxtServer.Text.Trim();
+        var serr = ConfigGenerator.ValidateServer(server);
+        if (serr != null) { TxtStatus.Text = serr; return; }
+
+        string user = "", pass = "";
+        foreach (var acc in _cfg.Accounts)
+        {
+            if (string.IsNullOrEmpty(acc.User)) continue;
+            user = acc.User.Trim();
+            pass = SecretBox.Unprotect(acc.Pass);
+            break;
+        }
+        if (string.IsNullOrEmpty(user))
+        {
+            foreach (var row in _staff)
+            {
+                if (string.IsNullOrEmpty(row.User)) continue;
+                user = row.User.Trim();
+                pass = row.Pass;
+                break;
+            }
+        }
+        if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass))
+        {
+            TxtStatus.Text = "还没有可用账号：先录入邮箱密码，或点「读取账号库」载入。";
+            return;
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine("// WorkBuddy / Claude Desktop / Cursor");
+        sb.AppendLine(ConfigGenerator.BuildConfig(server, user, pass));
+        sb.AppendLine();
+        sb.AppendLine("// 豆包：把下面这行粘到 MCP 地址栏");
+        sb.AppendLine(ConfigGenerator.InlineUrl(server, user, pass));
+        try
+        {
+            Clipboard.SetText(sb.ToString());
+            TxtStatus.Text = "已复制 " + user + " 的连接器配置（两种格式）。";
+        }
+        catch (Exception ex) { TxtStatus.Text = "复制失败：" + ex.Message; }
     }
 
     private void BtnExport_Click(object sender, RoutedEventArgs e)

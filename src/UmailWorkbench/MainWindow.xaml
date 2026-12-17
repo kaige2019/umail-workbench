@@ -619,7 +619,9 @@
                 <Button x:Name="BtnGenerate" Content="生成全部配置" Style="{StaticResource PrimaryBtn}" MinWidth="150"
                         Background="{StaticResource Accent}" Click="BtnGenerate_Click" Margin="0,0,10,8"/>
                 <Button x:Name="BtnExport" Content="导出每人一个文件" Style="{StaticResource GhostBtn}" MinWidth="164"
-                        Click="BtnExport_Click" Margin="0,0,0,8"/>
+                        Click="BtnExport_Click" Margin="0,0,10,8"/>
+                <Button x:Name="BtnCopyConnector" Content="复制我的连接器配置" Style="{StaticResource GhostBtn}" MinWidth="164"
+                        Click="BtnCopyConnector_Click" Margin="0,0,10,8"/>
                 <TextBlock Text="生成后已自动复制到剪贴板，可直接粘贴发给同事"
                            Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="8,0,0,8"/>
             </WrapPanel>
