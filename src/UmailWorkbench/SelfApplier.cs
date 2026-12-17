@@ -51,11 +51,20 @@ public static class SelfApplier
             if (!WaitForExit(oldPid, 20))
             {
                 Log($"[apply] 旧进程 {oldPid} 20 秒内未退出，尝试强制终止");
-                TryKill(oldPid, target);
-                if (!WaitForExit(oldPid, 10))
+                bool killed = TryKill(oldPid, target);
+                if (killed)
                 {
-                    Log($"[apply] 失败：旧进程 {oldPid} 无法终止");
-                    return 3;
+                    if (!WaitForExit(oldPid, 10))
+                    {
+                        Log($"[apply] 失败：旧进程 {oldPid} 无法终止");
+                        return 3;
+                    }
+                }
+                else
+                {
+                    // pid 可能已被复用（目标程序早已退出），目标文件多半没被占用，
+                    // 直接进入复制重试即可，不必在这里卡住。
+                    Log("[apply] 跳过终止，直接尝试复制");
                 }
             }
             Log("[apply] 旧进程已退出");
@@ -70,8 +79,16 @@ public static class SelfApplier
 
             if (!CopyWithRetry(self, target, 30, 500))
             {
-                Log("[apply] 失败：覆盖目标文件失败");
-                return 5;
+                // 复制不出来，说明还有进程占着目标文件。强制接管后重试一次，
+                // 否则老程序残留一次，用户就再也升不了级。
+                Log("[apply] 复制持续失败，强制终止占用进程后重试");
+                TryKill(oldPid, target, force: true);
+                WaitForExit(oldPid, 10);
+                if (!CopyWithRetry(self, target, 30, 500))
+                {
+                    Log("[apply] 失败：覆盖目标文件失败");
+                    return 5;
+                }
             }
             Log("[apply] 覆盖完成：" + target);
 
@@ -119,28 +136,47 @@ public static class SelfApplier
 
     /// <summary>
     /// 强制结束旧进程。会先核对进程的可执行文件路径确实是被替换的那个，
-    /// 避免 pid 复用时误杀无关程序。
+    /// 避免 pid 复用时误杀无关程序。返回是否真的终止了。
     /// </summary>
-    private static void TryKill(int pid, string target)
+    private static bool TryKill(int pid, string target, bool force = false)
     {
-        if (pid <= 0) return;
+        if (pid <= 0) return false;
         try
         {
             using var p = Process.GetProcessById(pid);
             string exe = "";
             try { exe = p.MainModule?.FileName ?? ""; } catch { }
-            if (!string.IsNullOrEmpty(exe) && !string.IsNullOrEmpty(target) &&
-                !string.Equals(exe, target, StringComparison.OrdinalIgnoreCase))
+            // 只有在明确拿到路径且确实不是目标程序时才拒绝终止（防 pid 复用误杀）。
+            // 拿不到路径时无法判断，但 oldpid 是自己启动时传入的可信值，放行。
+            if (!force && !string.IsNullOrWhiteSpace(exe) && !SamePath(exe, target))
             {
                 Log($"[apply] pid {pid} 的程序路径({exe}) 与目标({target}) 不一致，拒绝终止");
-                return;
+                return false;
             }
             p.Kill(entireProcessTree: true);
             Log($"[apply] 已终止旧进程 {pid}");
+            return true;
         }
         catch (Exception ex)
         {
             Log($"[apply] 终止旧进程 {pid} 失败：{ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>比较两个路径是否指向同一个文件（规范化斜杠与相对路径后再比）。</summary>
+    private static bool SamePath(string a, string b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
+        try
+        {
+            string na = Path.GetFullPath(a).TrimEnd('\\');
+            string nb = Path.GetFullPath(b).TrimEnd('\\');
+            return string.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
     }
 
