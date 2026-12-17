@@ -25,6 +25,14 @@ public partial class App : Application
                 "U-Mail 工作台", MessageBoxButton.OK, MessageBoxImage.Warning);
         };
 
+        // 自替换模式：新版本 exe 负责覆盖旧版本并重启自己（不弹窗、不经 cmd）
+        if (e.Args.Length >= 1 && e.Args[0] == "--apply")
+        {
+            SelfApplier.Run(e.Args);
+            Shutdown();
+            return;
+        }
+
         // 自测：--selftest 自动跑一遍 释放→启动→检测→停止→检测，结果写文件
         if (e.Args.Length >= 1 && e.Args[0] == "--selftest")
         {

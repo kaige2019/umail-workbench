@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -28,6 +29,8 @@ public partial class MainWindow : Window
     private AppConfig _cfg = new();
     private UpdateInfo _updateInfo = new();
     private bool _aesVisible;
+    /// <summary>服务正在启动中（等待端口就绪），此时不刷新成「已停止」。</summary>
+    private bool _starting;
 
     public string PreviewState { get; set; } = "";
     public string PreviewPage { get; set; } = "";
@@ -86,7 +89,7 @@ public partial class MainWindow : Window
 
             if (AutoStartMode)
             {
-                if (!IsRunning()) StartServer();
+                if (!IsRunning()) _ = StartServer();
                 WindowState = WindowState.Minimized;
             }
         };
@@ -266,11 +269,18 @@ public partial class MainWindow : Window
         AddrSourceText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isFixed ? "#E08A1E" : "#A5B4FC"));
     }
 
+    /// <summary>把内嵌的 MCP 服务端释放到临时目录并返回 exe 路径。</summary>
+    /// <remarks>
+    /// 按版本号分目录，升级后自动释放新版本；
+    /// 同时避免覆盖「正在运行中」的 exe（Windows 会拒绝覆盖已加载的文件）。
+    /// </remarks>
     private string ExtractedExePath()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "umail-mcp-panel");
+        string dir = Path.Combine(Path.GetTempPath(), "umail-mcp-panel", "v" + AppVersion.Current);
         Directory.CreateDirectory(dir);
         string path = Path.Combine(dir, "UmailMcpServer.exe");
+        if (File.Exists(path) && new FileInfo(path).Length > 0) return path;
+
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResName)
             ?? throw new FileNotFoundException("内嵌的 MCP 服务未找到: " + ResName);
         using var fs = File.Create(path);
@@ -278,14 +288,24 @@ public partial class MainWindow : Window
         return path;
     }
 
+    /// <summary>服务端运行日志路径。</summary>
+    private static string ServerLogPath =>
+        Path.Combine(Path.GetTempPath(), "umail-mcp-panel", "server.log");
+
     private void BtnToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (IsRunning()) StopServer(); else StartServer();
+        if (IsRunning()) StopServer(); else _ = StartServer();
         Refresh();
     }
 
-    private void StartServer()
+    /// <summary>
+    /// 启动 MCP 服务（后台隐藏运行，不弹任何命令窗）。
+    /// 服务端是 Python 打包程序，冷启动约需 5~6 秒才监听端口，
+    /// 因此这里等待端口真正就绪后再刷新界面状态，避免误报「已停止」。
+    /// </summary>
+    private async Task StartServer()
     {
+        string logPath = ServerLogPath;
         try
         {
             string exe = ExtractedExePath();
@@ -296,13 +316,92 @@ public partial class MainWindow : Window
             _cfg.Save();
             _cfg.ExportTo(dir);
 
-            var psi = new ProcessStartInfo(exe, "--host 0.0.0.0 --port " + Port + " --config \"" +
-                                              Path.Combine(dir, "umail-config.json") + "\"")
-            { UseShellExecute = false, CreateNoWindow = false, WorkingDirectory = dir };
+            _starting = true;
+            SetUi(false, true);
+            FooterText.Text = "正在启动 MCP 服务…";
+
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,                 // 关键：不弹命令窗
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = dir,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.ArgumentList.Add("--host"); psi.ArgumentList.Add("0.0.0.0");
+            psi.ArgumentList.Add("--port"); psi.ArgumentList.Add(Port.ToString());
+            psi.ArgumentList.Add("--config"); psi.ArgumentList.Add(Path.Combine(dir, "umail-config.json"));
+
             _proc = Process.Start(psi);
-            FooterText.Text = "服务已启动。在「配置生成器」页生成配置发给同事即可。";
+            if (_proc == null) throw new InvalidOperationException("无法启动 MCP 服务进程");
+
+            // 服务端输出写到日志文件，启动失败时能看到原因
+            AttachServerLog(_proc, logPath);
+
+            // 等待端口就绪（最多 40 秒）
+            bool ready = false;
+            for (int i = 0; i < 160; i++)
+            {
+                await Task.Delay(250);
+                try { if (_proc.HasExited) break; } catch { break; }
+                if (IsRunning()) { ready = true; break; }
+            }
+
+            _starting = false;
+            if (ready)
+            {
+                SetUi(true);
+                FooterText.Text = "服务已启动。在「配置生成器」页生成配置发给同事即可。";
+            }
+            else
+            {
+                SetUi(false);
+                FooterText.Text = "启动失败：" + ReadLogTail(logPath);
+            }
         }
-        catch (Exception ex) { FooterText.Text = "启动失败：" + ex.Message; }
+        catch (Exception ex)
+        {
+            _starting = false;
+            SetUi(false);
+            FooterText.Text = "启动失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>把服务端的 stdout/stderr 落盘，便于排查启动问题。</summary>
+    private void AttachServerLog(Process proc, string logPath)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+            var fs = new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+            var sw = new StreamWriter(fs, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+            proc.OutputDataReceived += (_, e) => { if (e.Data != null) WriteLog(sw, e.Data); };
+            proc.ErrorDataReceived += (_, e) => { if (e.Data != null) WriteLog(sw, e.Data); };
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+        }
+        catch { }
+    }
+
+    private static void WriteLog(StreamWriter sw, string line)
+    {
+        try { lock (sw) sw.WriteLine(DateTime.Now.ToString("HH:mm:ss") + " " + line); }
+        catch { }
+    }
+
+    /// <summary>读取日志末尾几行，用于界面提示。</summary>
+    private static string ReadLogTail(string logPath)
+    {
+        try
+        {
+            if (!File.Exists(logPath)) return "未产生日志，请检查防火墙或端口占用。";
+            var lines = File.ReadAllLines(logPath);
+            if (lines.Length == 0) return "服务无输出。";
+            var tail = lines.Skip(Math.Max(0, lines.Length - 4)).ToArray();
+            return string.Join(" / ", tail).Trim();
+        }
+        catch (Exception ex) { return ex.Message; }
     }
 
     private void StopServer()
@@ -339,17 +438,38 @@ public partial class MainWindow : Window
         {
             using var c = new TcpClient();
             var r = c.BeginConnect("127.0.0.1", Port, null, null);
-            bool ok = r.AsyncWaitHandle.WaitOne(400);
+            bool ok = r.AsyncWaitHandle.WaitOne(250);
             if (ok) c.EndConnect(r);
             return ok;
         }
         catch { return false; }
     }
 
-    private void Refresh() => SetUi(IsRunning());
-
-    private void SetUi(bool running)
+    private void Refresh()
     {
+        // 启动过程中不要用「端口还没监听」覆盖掉「启动中」提示
+        if (_starting) { SetUi(false, true); return; }
+        SetUi(IsRunning());
+    }
+
+    /// <summary>更新服务状态显示。starting=true 表示正在启动中。</summary>
+    private void SetUi(bool running, bool starting = false)
+    {
+        if (starting)
+        {
+            StatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F0A020"));
+            StatusText.Text = "启动中";
+            StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#B4690E"));
+            StatusSub.Text = "正在等待服务端口就绪…";
+            StatusSub.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#C08A3E"));
+            BtnToggle.Content = "启动中…";
+            BtnToggle.IsEnabled = false;
+            BtnToggle.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F0A020"));
+            BtnToggle.Foreground = Brushes.White;
+            return;
+        }
+
+        BtnToggle.IsEnabled = true;
         StatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(running ? "#0E9F6E" : "#C3CBD8"));
         StatusText.Text = running ? "运行中" : "已停止";
         StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(running ? "#05794F" : "#97A0B0"));
@@ -393,16 +513,43 @@ public partial class MainWindow : Window
             log.Add("before=" + IsRunning());
             string exe = ExtractedExePath();
             log.Add("extracted=" + (File.Exists(exe) ? new FileInfo(exe).Length.ToString() : "MISSING"));
-            var psi = new ProcessStartInfo(exe, "--host 0.0.0.0 --port " + Port)
-            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe)! };
+            _cfg.ExportTo(Path.GetDirectoryName(exe)!);
+
+            // 与正式启动走完全一样的参数构造方式（后台隐藏运行）
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = Path.GetDirectoryName(exe)!
+            };
+            psi.ArgumentList.Add("--host"); psi.ArgumentList.Add("0.0.0.0");
+            psi.ArgumentList.Add("--port"); psi.ArgumentList.Add(Port.ToString());
+            psi.ArgumentList.Add("--config");
+            psi.ArgumentList.Add(Path.Combine(Path.GetDirectoryName(exe)!, "umail-config.json"));
+
             _proc = Process.Start(psi);
-            for (int i = 0; i < 30 && !IsRunning(); i++) System.Threading.Thread.Sleep(300);
+
+            // 等待端口就绪（服务端冷启动约需 6 秒，给 30 秒余量）
+            for (int i = 0; i < 60 && !IsRunning(); i++) System.Threading.Thread.Sleep(500);
             log.Add("after_start=" + IsRunning());
+
+            // 检查子进程没有可见窗口（不应弹出命令窗）
+            try
+            {
+                var proc = _proc;
+                proc?.Refresh();
+                log.Add("no_console_window=" + (proc != null && proc.MainWindowHandle == IntPtr.Zero));
+            }
+            catch { log.Add("no_console_window=UNKNOWN"); }
+
             StopServer();
             System.Threading.Thread.Sleep(500);
             log.Add("after_stop=" + IsRunning());
             log.Add("autostart_reg=" + IsAutoStartEnabled());
-            log.Add("RESULT=" + (log.Contains("after_start=True") && log.Contains("after_stop=False") ? "PASS" : "FAIL"));
+            bool ok = log.Contains("after_start=True") && log.Contains("after_stop=False")
+                      && log.Contains("no_console_window=True");
+            log.Add("RESULT=" + (ok ? "PASS" : "FAIL"));
         }
         catch (Exception ex) { log.Add("ERROR=" + ex.Message); log.Add("RESULT=FAIL"); }
         return string.Join("\n", log);

@@ -151,8 +151,15 @@ git push origin main --tags
 ## 升级机制说明
 
 - 客户端从 GitHub API 读 `releases/latest`，比对版本号
-- 下载新的 `Umail工作台.exe` 到临时目录
-- Windows 下运行中的 exe 不能直接覆盖，所以客户端写一个小脚本：等当前进程退出后复制新文件，再重新拉起
+- 下载新的 exe 到 `%TEMP%\umail-update\`
+- **Windows 下运行中的 exe 不能被覆盖**，所以由新版本自己来完成替换（`SelfApplier.cs`）：
+  1. 旧程序启动新版本，参数 `--apply --target "<旧 exe 路径>" --oldpid <旧进程号>`
+  2. 新版本等旧进程退出（最多 20 秒；退不掉就强制终止，终止前会核对进程路径，避免误杀）
+  3. 把新版本复制覆盖旧 exe（占用中会自动重试，最多 30 次）
+  4. 重新拉起新版本
+
+  路径通过 `ProcessStartInfo.ArgumentList` 以 Unicode 传递，**不经过 cmd**，因此中文路径
+  （如 `D:\桌面\Umail工作台.exe`）不会变成乱码，全程也**不会弹出任何命令窗**。
 - 配置文件在 `%APPDATA%\UmailWorkbench\umail-config.json`，**升级不会丢失**
 - 下载走三条通道依次尝试，哪条通用哪条：
   1. 普通下载地址（系统代理）
@@ -160,6 +167,16 @@ git push origin main --tags
   3. GitHub API 附件端点（`api.github.com`，部分代理只放行这个域名）
 
   三条都失败才会报错，错误信息里会列出每条通道的具体原因。
+- 升级过程的日志在 `%TEMP%\umail-update\apply.log`，出问题先看这里
+
+### 服务端为什么没有命令窗
+
+MCP 服务是以子进程方式拉起的，用了 `CreateNoWindow = true` + `WindowStyle = Hidden`，
+不会弹黑色控制台窗口。它的输出重定向到 `%TEMP%\umail-mcp-panel\server.log`，
+启动失败时界面底部会显示日志末尾的原因。
+
+另外服务端是 Python 打包程序，**冷启动约需 5~6 秒**才监听端口，
+所以点「启动服务」后界面会先显示「启动中」，端口真正就绪后才变成「运行中」。
 
 ## 安全说明
 

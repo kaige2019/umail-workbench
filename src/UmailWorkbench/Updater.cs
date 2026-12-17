@@ -14,7 +14,7 @@ namespace UmailWorkbench;
 public static class AppVersion
 {
     /// <summary>当前版本号，与 GitHub Release 的 tag（去掉 v 前缀）保持一致。</summary>
-    public const string Current = "1.1.0";
+    public const string Current = "1.1.1";
 
     /// <summary>版本发布仓库。</summary>
     public const string RepoOwner = "kaige2019";
@@ -212,34 +212,40 @@ public static class Updater
 
     /// <summary>
     /// 用新版本替换当前 exe。
-    /// Windows 下正在运行的 exe 无法被覆盖，因此写一个小脚本：
-    /// 等当前进程退出后再复制，并重新拉起新程序。
+    ///
+    /// 不再生成 cmd 脚本：cmd.exe 按系统 ANSI 代码页解码脚本文件，
+    /// 中文路径会被读成乱码（Umail工作台.exe → Umail宸ヤ繘鍙?exe），导致替换失败，
+    /// 而且还会弹出命令窗。改为让新版本 exe 自己执行替换（见 SelfApplier.cs）。
     /// </summary>
     public static void ApplyUpdate(string newExePath)
     {
         string currentExe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? "";
         if (string.IsNullOrEmpty(currentExe)) throw new InvalidOperationException("无法获取当前程序路径");
 
-        string updaterDir = Path.Combine(Path.GetTempPath(), "umail-update");
-        Directory.CreateDirectory(updaterDir);
-        string script = Path.Combine(updaterDir, "apply_update.cmd");
-
-        // 复制到新文件名，避免覆盖时与自身冲突
-        string staged = Path.Combine(updaterDir, "new_" + AppVersion.AssetName);
-        File.Copy(newExePath, staged, true);
-
-        string cmd = "@echo off\r\n" +
-                     "ping -n 3 127.0.0.1 >nul\r\n" +
-                     $"copy /Y \"{staged}\" \"{currentExe}\" >nul\r\n" +
-                     $"start \"\" \"{currentExe}\"\r\n" +
-                     "exit\r\n";
-        File.WriteAllText(script, cmd, new System.Text.UTF8Encoding(false));
-
-        var psi = new ProcessStartInfo("cmd.exe", "/c \"" + script + "\"")
+        var psi = new ProcessStartInfo(newExePath)
         {
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            WorkingDirectory = SafeDir(newExePath)
         };
+        // ArgumentList 走 Unicode 命令行，中文路径不会被任何代码页转换
+        psi.ArgumentList.Add("--apply");
+        psi.ArgumentList.Add("--target");
+        psi.ArgumentList.Add(currentExe);
+        psi.ArgumentList.Add("--oldpid");
+        psi.ArgumentList.Add(Environment.ProcessId.ToString());
+
         Process.Start(psi);
+    }
+
+    private static string SafeDir(string path)
+    {
+        try
+        {
+            var d = Path.GetDirectoryName(path);
+            return string.IsNullOrEmpty(d) ? Environment.CurrentDirectory : d;
+        }
+        catch { return Environment.CurrentDirectory; }
     }
 }
