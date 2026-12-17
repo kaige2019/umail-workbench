@@ -45,6 +45,24 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        // 自测：--configtest 验证账号库加解密、配置读写、服务地址解析
+        if (e.Args.Length >= 1 && e.Args[0] == "--configtest")
+        {
+            string result = ConfigSelfTest.Run();
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "umail-configtest.txt");
+            System.IO.File.WriteAllText(path, result);
+            Shutdown();
+            return;
+        }
+        // 自测：--uitest 真窗口验证账号库保存/读取与密码框回填
+        if (e.Args.Length >= 1 && e.Args[0] == "--uitest")
+        {
+            string result = ConfigSelfTest.RunUi();
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "umail-uitest.txt");
+            System.IO.File.WriteAllText(path, result);
+            Shutdown();
+            return;
+        }
         if (e.Args.Length >= 2 && e.Args[0] == "--shot")
         {
             var win = new MainWindow();

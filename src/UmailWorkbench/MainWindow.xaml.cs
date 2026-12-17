@@ -1,6 +1,8 @@
+using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -12,13 +14,6 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace UmailWorkbench;
-
-public class StaffRow
-{
-    public int Index { get; set; }
-    public string User { get; set; } = "";
-    public string Pass { get; set; } = "";
-}
 
 public partial class MainWindow : Window
 {
@@ -46,16 +41,19 @@ public partial class MainWindow : Window
         _cfg = AppConfig.Load();
         Port = _cfg.McpPort;
 
-        AddressText.Text = DetectLanIp();
-        PortText.Text = "端口 " + Port + " · /mcp";
-        FullUrlText.Text = "http://" + AddressText.Text + ":" + Port + "/mcp";
-        TxtServer.Text = FullUrlText.Text;
+        RefreshServiceAddress();
+        TxtServer.Text = CurrentServiceUrl();
+
         GridStaff.ItemsSource = _staff;
         UpdateCount();
 
         TxtMailServer.Text = _cfg.MailServer;
         TxtDomain.Text = _cfg.Domain;
         TxtAesKey.Password = _cfg.AesKey;
+        TxtServiceUrl.Text = _cfg.ServiceUrl;
+        TxtConfigPath.Text = AppConfig.ConfigPath;
+        TxtConfigPathHint.Text = "本机用户目录";
+        UpdateAccountsHint();
         CurrentVersionText.Text = "v" + AppVersion.Current;
 
         _suppressAutoStartEvent = true;
@@ -236,6 +234,38 @@ public partial class MainWindow : Window
         return "未检测到局域网地址";
     }
 
+    /// <summary>当前生效的对外服务地址（配置里固定优先，否则自动探测）。</summary>
+    private string CurrentServiceUrl()
+    {
+        string fixedUrl = (_cfg.ServiceUrl ?? "").Trim();
+        if (fixedUrl.Length > 0) return fixedUrl;
+        return "http://" + DetectLanIp() + ":" + Port + "/mcp";
+    }
+
+    /// <summary>刷新服务面板上的地址显示，并同步到配置生成器页的服务地址输入框。</summary>
+    private void RefreshServiceAddress()
+    {
+        string url = CurrentServiceUrl();
+        FullUrlText.Text = url;
+
+        // 拆出主机与端口分别显示
+        string host = url, port = Port.ToString();
+        try
+        {
+            var u = new Uri(url);
+            host = u.Host;
+            if (!string.IsNullOrEmpty(u.Port.ToString()) && u.Port > 0) port = u.Port.ToString();
+        }
+        catch { }
+
+        AddressText.Text = host;
+        PortText.Text = "端口 " + port + " · /mcp";
+
+        bool isFixed = !string.IsNullOrEmpty((_cfg.ServiceUrl ?? "").Trim());
+        AddrSourceText.Text = isFixed ? "地址来源：配置文件已固定" : "地址来源：自动探测本机 IP";
+        AddrSourceText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isFixed ? "#E08A1E" : "#A5B4FC"));
+    }
+
     private string ExtractedExePath()
     {
         string dir = Path.Combine(Path.GetTempPath(), "umail-mcp-panel");
@@ -381,6 +411,97 @@ public partial class MainWindow : Window
     // ---------- 配置生成器 ----------
     private void UpdateCount() => TxtCount.Text = _staff.Count + " 人";
 
+    /// <summary>账号库条数提示。</summary>
+    private void UpdateAccountsHint()
+    {
+        int n = _cfg.Accounts?.Count ?? 0;
+        TxtAccountsHint.Text = n > 0
+            ? "账号库：" + n + " 条（密码加密存储在本机配置文件）"
+            : "账号库：空（可在「配置生成器」页保存）";
+    }
+
+    /// <summary>把当前员工列表写入本地账号库（密码加密落盘）。</summary>
+    private void BtnSaveAccounts_Click(object sender, RoutedEventArgs e)
+    {
+        var staff = ValidStaff();
+        if (staff.Count == 0) { TxtStatus.Text = "没有可保存的有效行，请先填写邮箱和密码。"; return; }
+        try
+        {
+            foreach (var (user, pass) in staff) _cfg.UpsertAccount(user, pass);
+            _cfg.Save();
+            UpdateAccountsHint();
+            TxtStatus.Text = "已把 " + staff.Count + " 个账号保存到本地账号库：" + AppConfig.ConfigPath;
+        }
+        catch (Exception ex) { TxtStatus.Text = "保存账号失败：" + ex.Message; }
+    }
+
+    /// <summary>从本地账号库读取员工列表。</summary>
+    private void BtnLoadAccounts_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _cfg = AppConfig.Load();
+            var accounts = _cfg.Accounts ?? new System.Collections.Generic.List<AccountEntry>();
+            if (accounts.Count == 0) { TxtStatus.Text = "账号库是空的，先录入并点「保存到账号库」。"; return; }
+
+            _staff.Clear();
+            int ok = 0, needPwd = 0;
+            foreach (var a in accounts)
+            {
+                string pwd = SecretBox.Unprotect(a.Pass);
+                if (string.IsNullOrEmpty(pwd) && !string.IsNullOrEmpty(a.Pass)) needPwd++;
+                else if (!string.IsNullOrEmpty(pwd)) ok++;
+                _staff.Add(new StaffRow { Index = _staff.Count + 1, User = a.User, Pass = pwd });
+            }
+            for (int i = 0; i < _staff.Count; i++) _staff[i].Index = i + 1;
+            GridStaff.Items.Refresh();
+            UpdateCount();
+            UpdateAccountsHint();
+
+            TxtStatus.Text = needPwd > 0
+                ? "已读取 " + _staff.Count + " 个账号，其中 " + needPwd + " 个密码无法解密（可能换了电脑或用户），请重新填写。"
+                : "已从账号库读取 " + _staff.Count + " 个账号。";
+        }
+        catch (Exception ex) { TxtStatus.Text = "读取账号库失败：" + ex.Message; }
+    }
+
+    /// <summary>清空本地账号库。</summary>
+    private void BtnClearAccounts_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _cfg.ClearAccounts();
+            _cfg.Save();
+            UpdateAccountsHint();
+            SettingsHint.Text = "账号库已清空。";
+            TxtStatus.Text = "账号库已清空。";
+        }
+        catch (Exception ex) { SettingsHint.Text = "清空账号库失败：" + ex.Message; }
+    }
+
+    /// <summary>打开配置文件所在目录。</summary>
+    private void BtnOpenConfigDir_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(AppConfig.ConfigPath) ?? "";
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) { SettingsHint.Text = "打开目录失败：" + ex.Message; }
+    }
+
+    /// <summary>把对外服务地址恢复成自动探测。</summary>
+    private void AutoServiceUrl_Click(object sender, RoutedEventArgs e)
+    {
+        TxtServiceUrl.Text = "";
+        _cfg.ServiceUrl = "";
+        try { _cfg.Save(); } catch { }
+        RefreshServiceAddress();
+        TxtServer.Text = CurrentServiceUrl();
+        SettingsHint.Text = "已切换为自动探测地址，点「保存」生效。";
+    }
+
     private void BtnAdd_Click(object sender, RoutedEventArgs e)
     {
         _staff.Add(new StaffRow { Index = _staff.Count + 1 });
@@ -509,7 +630,10 @@ public partial class MainWindow : Window
             _cfg.Domain = TxtDomain.Text.Trim();
             if (_aesVisible) _cfg.AesKey = TxtAesKeyVisible.Text;
             else _cfg.AesKey = TxtAesKey.Password;
+            _cfg.ServiceUrl = TxtServiceUrl.Text.Trim();
             _cfg.Save();
+            RefreshServiceAddress();
+            UpdateAccountsHint();
             SettingsHint.Text = "已保存到：" + AppConfig.ConfigPath + "。重启服务后生效。";
         }
         catch (Exception ex)
