@@ -26,7 +26,9 @@ secrets.json
 
 # ---- 打包产物 ----
 *.exe
-!src/UmailWorkbench/UmailMcpServer.exe
+# 内嵌的 MCP 服务端是编译产物（40MB+），不入库；
+# 由 tools/build-server.ps1 生成，tools/build-client.ps1 会自动检查并按需构建。
+# 需要成品可直接从 GitHub Release 下载 UmailWorkbench.exe
 
 # ---- 编辑器 / 系统 ----
 .idea/

@@ -111,7 +111,7 @@ umail-workbench/
 │   │   ├── PasswordSync.cs       # PasswordBox 回填附加属性 + StaffRow
 │   │   ├── ConfigGenerator.cs    # 配置生成逻辑
 │   │   ├── ConfigSelfTest.cs     # 配置与界面自测
-│   │   └── UmailMcpServer.exe    # 内嵌的 MCP 服务端（编译产物）
+│   │   └── UmailMcpServer.exe    # 内嵌的 MCP 服务端（编译产物，不入库）
 │   └── umail-mcp-server/         # MCP 服务端源码（Python）
 │       └── umail_mcp_server.py
 ├── tools/
@@ -132,6 +132,8 @@ powershell -ExecutionPolicy Bypass -File tools/build-server.ps1
 # 2. 打包主程序
 powershell -ExecutionPolicy Bypass -File tools/build-client.ps1
 ```
+
+`build-client.ps1` 会自动检查第 1 步的产物，缺失时自动补打。服务端 exe 是 40MB+ 的编译产物，**不入 git 仓库**，需要成品直接下 Release 里的 `UmailWorkbench.exe`。
 
 产物在 `src/UmailWorkbench/bin/Release/net10.0-windows/win-x64/publish/`。
 

@@ -10,7 +10,11 @@ $clientDir = Join-Path $root "src/UmailWorkbench"
 
 $serverExe = Join-Path $clientDir "UmailMcpServer.exe"
 if (-not (Test-Path $serverExe)) {
-    Write-Host "警告：未找到内嵌的 UmailMcpServer.exe，请先运行 tools/build-server.ps1" -ForegroundColor Yellow
+    Write-Host "==> 未找到内嵌的 UmailMcpServer.exe，先打包服务端" -ForegroundColor Yellow
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build-server.ps1")
+    if (-not (Test-Path $serverExe)) {
+        throw "服务端打包失败：未找到 $serverExe"
+    }
 }
 
 Push-Location $clientDir
