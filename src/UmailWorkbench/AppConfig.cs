@@ -43,7 +43,8 @@ public class AppConfig
 
     /// <summary>密码加密密钥（U-Mail API 专用，DPAPI 密文，不入库）。</summary>
     [JsonPropertyName("aesKey")]
-    public string AesKey { get; set; } = "";
+    // 默认与 U-Mail webvue settings.AES_SECRET_KEY 一致；为空会导致后端 AES 密钥长度 0
+    public string AesKey { get; set; } = "6D9A39C1018F6783E545B0D1A9EB2E98";
 
     /// <summary>本地 MCP 服务端口。</summary>
     [JsonPropertyName("mcpPort")]
@@ -94,6 +95,9 @@ public class AppConfig
                     cfg.Accounts ??= new List<AccountEntry>();
                     // 加密密钥在磁盘上是密文，内存里用明文
                     cfg.AesKey = SecretBox.Unprotect(cfg.AesKey);
+                    // 旧配置里 aesKey 为空 → 回退到与后端一致的默认值，避免 AES 密钥长度 0
+                    if (string.IsNullOrWhiteSpace(cfg.AesKey))
+                        cfg.AesKey = "6D9A39C1018F6783E545B0D1A9EB2E98";
                     return cfg;
                 }
             }

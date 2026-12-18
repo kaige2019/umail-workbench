@@ -25,7 +25,7 @@ from mcp.server.fastmcp import FastMCP
 DEFAULT_CONFIG = {
     "mailServer": "http://192.168.1.221",
     "domain": "szfixedstar.com",
-    "aesKey": "",
+    "aesKey": "6D9A39C1018F6783E545B0D1A9EB2E98",  # 默认与 U-Mail webvue settings.AES_SECRET_KEY 一致
     "mcpPort": 8892,
 }
 

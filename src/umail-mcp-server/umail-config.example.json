@@ -1,6 +1,6 @@
 {
   "mailServer": "http://192.168.1.221",
   "domain": "szfixedstar.com",
-  "aesKey": "",
+  "aesKey": "6D9A39C1018F6783E545B0D1A9EB2E98",
   "mcpPort": 8892
 }
