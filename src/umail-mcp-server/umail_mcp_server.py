@@ -15,7 +15,7 @@ Configuration priority: --config file > env vars > built-in defaults.
   UMAIL_DOMAIN        mailbox domain
 Deps: pip install -r requirements.txt
 """
-import os, sys, time, json, contextvars, base64
+import os, sys, time, json, contextvars, base64, functools, threading, datetime, tempfile
 
 from typing import Any, Dict, List, Optional
 import requests
@@ -186,6 +186,131 @@ def _request(method: str, path: str, *, params=None, json_body=None,
 
 def _clean(**kw) -> Dict[str, Any]:
     return {k: v for k, v in kw.items() if v is not None and v != ""}
+
+
+# ---------------------------------------------------------------------------
+# 调用记录日志：统一包装所有 @mcp.tool()，记录账号/工具/参数(脱敏)/耗时/成败。
+# 日志路径优先级：UMAIL_CALL_LOG 环境变量 > 配置文件同目录 call-log.jsonl > 临时目录。
+# 敏感字段（密码、邮件正文等）一律打码；日志写入失败绝不影响业务调用。
+# ---------------------------------------------------------------------------
+_CALL_LOG_LOCK = threading.Lock()
+_SENSITIVE_KEYS = {
+    "password", "pass", "pwd", "passwd", "secret", "token", "key", "aeskey",
+    "plain_text", "html", "html_text", "body", "content", "text", "authorization",
+}
+
+
+def _call_log_path() -> str:
+    custom = os.environ.get("UMAIL_CALL_LOG", "").strip()
+    if custom:
+        return custom
+    # 优先放配置文件同目录（便于随服务端一起归档）
+    cfg = os.environ.get("UMAIL_CONFIG", "")
+    for candidate in (cfg, os.path.join(tempfile.gettempdir(), "umail-mcp-panel")):
+        if candidate:
+            d = os.path.dirname(candidate) if candidate.lower().endswith(".json") else candidate
+            try:
+                os.makedirs(d, exist_ok=True)
+                probe = os.path.join(d, "call-log.jsonl")
+                with open(probe, "a", encoding="utf-8"):
+                    pass
+                return probe
+            except Exception:
+                pass
+    return os.path.join(tempfile.gettempdir(), "umail-mcp-panel", "call-log.jsonl")
+
+
+CALL_LOG_PATH = _call_log_path()
+_CALL_LOG_MAX = 5 * 1024 * 1024  # 单文件 5MB 后轮转为 .1
+
+
+def _mask_value(v):
+    if isinstance(v, (list, tuple)):
+        return [_mask_value(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _mask_value(x) for k, x in v.items()}
+    if isinstance(v, str) and len(v) > 200:
+        return v[:200] + "...<truncated %d>" % (len(v) - 200)
+    return v
+
+
+def _safe_args(fn, args, kwargs) -> dict:
+    """把工具入参整理成脱敏字典。"""
+    try:
+        import inspect
+        names = list(inspect.signature(fn).parameters.keys())
+        d = {}
+        for i, a in enumerate(args):
+            d[names[i] if i < len(names) else "arg%d" % i] = a
+        d.update(kwargs)
+        out = {}
+        for k, v in d.items():
+            if str(k).lower() in _SENSITIVE_KEYS:
+                out[k] = "***<redacted>" if v not in (None, "", [], {}) else v
+            else:
+                out[k] = _mask_value(v)
+        return out
+    except Exception:
+        return {"<unparsed>": True}
+
+
+def _write_call_log(rec: dict):
+    try:
+        line = json.dumps(rec, ensure_ascii=False, default=str)
+        with _CALL_LOG_LOCK:
+            d = os.path.dirname(CALL_LOG_PATH)
+            if d:
+                os.makedirs(d, exist_ok=True)
+            try:
+                if os.path.exists(CALL_LOG_PATH) and os.path.getsize(CALL_LOG_PATH) > _CALL_LOG_MAX:
+                    os.replace(CALL_LOG_PATH, CALL_LOG_PATH + ".1")
+            except Exception:
+                pass
+            with open(CALL_LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+    except Exception:
+        pass  # 日志失败不影响业务
+
+
+# 保存原始装饰器，包装后重新赋值，覆盖后续所有 @mcp.tool() 定义
+_ORIG_MCP_TOOL = mcp.tool
+
+
+def _logged_tool(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        started = time.time()
+        user, _ = _current_cred()
+        ok, err = True, ""
+        try:
+            return fn(*args, **kwargs)
+        except Exception as e:
+            ok = False
+            err = "%s: %s" % (type(e).__name__, str(e))
+            raise
+        finally:
+            _write_call_log({
+                "ts": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "user": user or "",
+                "tool": fn.__name__,
+                "args": _safe_args(fn, args, kwargs),
+                "ms": int((time.time() - started) * 1000),
+                "ok": ok,
+                "error": err[:500],
+            })
+    return wrapper
+
+
+def _tool_decorator(*dargs, **dkwargs):
+    # 兼容 @mcp.tool 与 @mcp.tool() 两种写法
+    if len(dargs) == 1 and callable(dargs[0]) and not dkwargs:
+        return _ORIG_MCP_TOOL(_logged_tool(dargs[0]))
+    def deco(fn):
+        return _ORIG_MCP_TOOL(*dargs, **dkwargs)(_logged_tool(fn))
+    return deco
+
+
+mcp.tool = _tool_decorator
 
 
 @mcp.tool()
